@@ -42,10 +42,6 @@ pub fn heap_size_of_token_dist(dist: &TokenDist) -> usize {
     }
 }
 
-pub fn size_of_token_dist(dist: &TokenDist) -> usize {
-    size_of_val(dist) + heap_size_of_token_dist(dist)
-}
-
 pub fn heap_size_of_token_chain(chain: &TokenChain) -> usize {
     let table_bytes = hashbrown_table_bytes::<(TokenId, TokenDist)>(chain.capacity());
     let dist_heap_bytes: usize = chain.values().map(heap_size_of_token_dist).sum();
