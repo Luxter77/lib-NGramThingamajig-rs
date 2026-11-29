@@ -284,32 +284,45 @@ fn main() {
     let mut bag = wordbag::WordBag::new();
     bag.train_from_files(&test_files);
 
-    // let bag_size: usize;
-    // let chains_size: usize;
-    //
-    // {
-    //     println!("\nBAG MEMORY USAGE:");
-    //     // bag_size = memory::size_of_wordbag(&bag);
-    //     // println!("WordBag: {:>12} bytes ({})", bag_size, memory::format_bytes(bag_size));
-    // }
+    let bag_size: usize;
+    let chains_size: usize;
+
+    {
+        bag_size = memory::size_of_wordbag(&bag);
+        println!("\nBAG MEMORY USAGE:");
+        println!("WordBag: {:>12} bytes ({})", bag_size, memory::format_bytes(bag_size));
+        println!("\nPER-ORDER BAG MEMORY USAGE:");
+        let mut orders: Vec<&wordbag::OrderBag> = bag.orders().iter().collect();
+        orders.sort_by_key(|ob| ob.order());
+        for order_bag in orders {
+            let order_size = memory::size_of_order_bag(order_bag);
+            println!(
+                "Order({:>3}): {:>10} tokens, {:>12} bytes ({})",
+                order_bag.order(),
+                order_bag.len(),
+                order_size,
+                memory::format_bytes(order_size)
+            );
+        }
+    }
 
     train_chains_from_files(&bag, &mut chains, &test_files);
 
-    // {
-    //     // memory usage stuff
-    //     chains_size = memory::size_of_token_chains(&chains);
-    //
-    //     let total_size = bag_size + chains_size;
-    //     println!("\nCHAIN MEMORY USAGE:");
-    //     println!("TokenChains: {:>12} bytes ({})", chains_size, memory::format_bytes(chains_size));
-    //     println!("\nPER-CHAIN MEMORY USAGE:");
-    //     for (chain_id, chain) in &chains {
-    //         let chain_size = memory::size_of_token_chain(chain);
-    //         println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
-    //     }
-    //
-    //     println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})", total_size, memory::format_bytes(total_size));
-    // }
+    {
+        // memory usage stuff
+        chains_size = memory::size_of_token_chains(&chains);
+
+        let total_size = bag_size + chains_size;
+        println!("\nCHAIN MEMORY USAGE:");
+        println!("TokenChains: {:>12} bytes ({})", chains_size, memory::format_bytes(chains_size));
+        println!("\nPER-CHAIN MEMORY USAGE:");
+        for (chain_id, chain) in &chains {
+            let chain_size = memory::size_of_token_chain(chain);
+            println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
+        }
+
+        println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})", total_size, memory::format_bytes(total_size));
+    }
 
     for _ in 0..NUM_SAMPLES {
         println!("\n\nSAMPLE WITH BACKOFF_ALPHA = {:}\n", BACKOFF_ALPHA);

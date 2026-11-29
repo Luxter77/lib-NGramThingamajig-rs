@@ -210,6 +210,22 @@ impl OrderBag {
 
         self.table.shrink_to_fit(|&id| hash_bytes(hasher, Self::slice_at(arena, order, id)));
     }
+
+    pub fn order(&self) -> ChainsSize {
+        self.order
+    }
+
+    pub fn len(&self) -> usize {
+        self.table.len()
+    }
+
+    pub fn arena_capacity(&self) -> usize {
+        self.arena.capacity()
+    }
+
+    pub fn table_allocation_size(&self) -> usize {
+        self.table.allocation_size()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -272,18 +288,6 @@ impl WordBag {
         }
     }
 
-    // pub fn tokens_iter(&self) -> impl Iterator<Item = &TokenValue> {
-    //     self.tokens.iter()
-    // }
-
-    // pub fn tokens_capacity(&self) -> usize {
-    //     self.tokens.capacity()
-    // }
-
-    // pub fn tokens_len(&self) -> usize {
-    //     self.tokens.len()
-    // }
-
     pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
         let s_token = s_token.as_token_ref();
 
@@ -311,14 +315,6 @@ impl WordBag {
             }
         }
     }
-
-    // pub fn keys(&self) -> impl ExactSizeIterator<Item = TokenId> {
-    //     (0..self.tokens.len()).map(|idx| TokenId(idx as TokenSize))
-    // }
-
-    // pub fn values(&self) -> impl ExactSizeIterator<Item = &TokenValue> {
-    //     self.tokens.iter()
-    // }
 
     pub fn train_from_files(&mut self, sources: &Vec<io::Source>) {
         println!("train_wordbag_from_files:");
@@ -404,5 +400,13 @@ impl WordBag {
         for order_bag in self.orders.iter_mut() {
             order_bag.shrink_to_fit();
         }
+    }
+
+    pub fn orders(&self) -> &[OrderBag] {
+        &self.orders
+    }
+
+    pub fn orders_capacity(&self) -> usize {
+        self.orders.capacity()
     }
 }
