@@ -4,6 +4,8 @@ use std::path::Path;
 use memmap2::Mmap;
 use zzz::ProgressBarIterExt as _;
 
+use crate::tokens::ChainsSize;
+
 fn id_from_path(path: &Path) -> i64 {
     path.file_name().and_then(|name| name.to_str()).and_then(|name| name.split('.').next()).and_then(|stem| stem.trim().parse::<i64>().ok()).unwrap_or(1)
 }
@@ -19,18 +21,18 @@ pub fn sliding_window_reader<'a>(mmap: &'a Mmap, window_size: usize) -> impl Ite
 pub struct Source {
     pub paths: Vec<std::path::PathBuf>,
     pub weight: u64,
-    pub chain_range: std::ops::RangeInclusive<usize>,
+    pub chain_range: std::ops::RangeInclusive<ChainsSize>,
     glob: &'static str,
 }
 
 pub struct SourceFile {
     pub mmap: memmap2::Mmap,
     pub weight: u64,
-    pub chain_range: std::ops::RangeInclusive<usize>,
+    pub chain_range: std::ops::RangeInclusive<ChainsSize>,
 }
 
 impl Source {
-    pub fn from_glob(weight: u64, range: std::ops::RangeInclusive<usize>, glob_s: &'static str) -> Self {
+    pub fn from_glob(weight: u64, range: std::ops::RangeInclusive<ChainsSize>, glob_s: &'static str) -> Self {
         Self { paths: glob::glob(glob_s).ok().into_iter().flatten().filter_map(Result::ok).collect(), weight: weight, chain_range: range, glob: glob_s }
     }
 

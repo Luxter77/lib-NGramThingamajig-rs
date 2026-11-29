@@ -8,27 +8,27 @@ mod wordbag;
 use rayon::iter::{IntoParallelRefMutIterator, ParallelIterator};
 use zzz::ProgressBarIterExt as _;
 
-const CTX_LEN: usize = 24;
+const CTX_LEN: tokens::ChainsSize = 24;
 const SAMPLE_SEQ: usize = 10000;
 const PREFILL_CT: u8 = 0;
 const NUM_SAMPLES: usize = 10;
 const BACKOFF_ALPHA: f64 = 0.35;
 
 #[cfg(feature = "chain_zero")]
-const CHAINS_START: usize = 0;
+const CHAINS_START: tokens::ChainsSize = 0;
 
 #[cfg(not(feature = "chain_zero"))]
-const CHAINS_START: usize = 1;
+const CHAINS_START: tokens::ChainsSize = 1;
 
 fn train_chain_ngram(
     chain: &mut tokens::TokenChain,
     bag: &wordbag::WordBag,
-    n_gram: usize,
+    n_gram: tokens::ChainsSize,
     next_tokens: [tokens::TokenId; u8::MAX as usize + 1],
     file_reader: &memmap2::Mmap,
     file_weight: u64,
 ) {
-    let mut window_iterator = io::sliding_window_reader(file_reader, n_gram + 1);
+    let mut window_iterator = io::sliding_window_reader(file_reader, (n_gram + 1).into());
     let mut dist: &mut tokens::TokenDist;
     let mut window: &[u8] = &[];
 
@@ -44,7 +44,12 @@ fn train_chain_ngram(
 
             // Token Start
             if let Some(&first) = p_window.first() {
-                if text::is_valid_next_utf8_byte(first, &[]) {
+                #[cfg(not(feature = "constrained_sampler"))]
+                let utf8check: bool = true;
+                #[cfg(feature = "constrained_sampler")]
+                let utf8check: bool = text::is_valid_next_utf8_byte(first, &[]);
+
+                if utf8check {
                     // Using the weight for the start ones seem to generally produce poor resoults...
                     // TODO: Put a feature flag on this
                     // chain.entry(token_start).or_default().increment_weighted(next_tokens[first as usize], file_weight);
@@ -61,7 +66,12 @@ fn train_chain_ngram(
                 p_window[0] = PREFILL_CT;
 
                 if let Some((&next_t, prefix_t)) = p_window.split_last() {
-                    if !prefix_t.iter().all(|&x| x == PREFILL_CT) && text::is_valid_next_utf8_byte(next_t, prefix_t) {
+                    #[cfg(not(feature = "constrained_sampler"))]
+                    let utf8check: bool = true;
+                    #[cfg(feature = "constrained_sampler")]
+                    let utf8check: bool = text::is_valid_next_utf8_byte(next_t, prefix_t);
+
+                    if !prefix_t.iter().all(|&x| x == PREFILL_CT) && utf8check {
                         let prefix_t_t: tokens::TokenId;
                         if prefix_t.iter().all(|&x| x == 0) {
                             prefix_t_t = token_zero_gram;
@@ -79,7 +89,11 @@ fn train_chain_ngram(
 
             // Normal window proc
             if let Some((&next_t, prefix_t)) = window.split_last() {
-                if text::is_valid_next_utf8_byte(next_t, prefix_t) {
+                #[cfg(not(feature = "constrained_sampler"))]
+                let utf8check: bool = true;
+                #[cfg(feature = "constrained_sampler")]
+                let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+                if utf8check {
                     dist = chain.entry(bag.get_id(prefix_t).unwrap()).or_default();
                     dist.increment_weighted(next_tokens[next_t as usize], file_weight);
                 }
@@ -89,11 +103,17 @@ fn train_chain_ngram(
 
     // Rest of the windows
     for i_window in window_iterator {
-        window = i_window;
-        if let Some((next_t, prefix_t)) = window.split_last() {
-            let prefix_key = if n_gram == 0 { token_zero_gram } else { bag.get_id(prefix_t).unwrap() };
-            dist = chain.entry(prefix_key).or_default();
-            dist.increment_weighted(next_tokens[*next_t as usize], file_weight);
+        if let Some((&next_t, prefix_t)) = i_window.split_last() {
+            #[cfg(not(feature = "constrained_sampler"))]
+            let utf8check: bool = true;
+            #[cfg(feature = "constrained_sampler")]
+            let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+            if utf8check {
+                window = i_window;
+                let prefix_key = if n_gram == 0 { token_zero_gram } else { bag.get_id(prefix_t).unwrap() };
+                dist = chain.entry(prefix_key).or_default();
+                dist.increment_weighted(next_tokens[next_t as usize], file_weight);
+            }
         }
     }
 
@@ -106,7 +126,7 @@ fn train_chain_ngram(
 
 fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenChains, sources: &Vec<io::Source>) {
     let next_tokens: [tokens::TokenId; u8::MAX as usize + 1] = std::array::from_fn(|i| bag.get_id(tokens::TokenValue::Next(i as u8)).unwrap());
-    let train_ngrams: Vec<usize> = math::build_active_orders();
+    let train_ngrams: Vec<tokens::ChainsSize> = math::build_active_orders();
 
     println!("train_chains_from_files:");
     for source in sources {
@@ -116,7 +136,7 @@ fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenCha
 
                 let chain_range = file.chain_range.contains(&n_gram);
                 let chain_train = train_ngrams.contains(&n_gram);
-                let file_len = file.mmap.len() >= n_gram + 1;
+                let file_len = file.mmap.len() >= (n_gram + 1).into();
 
                 chain_range && chain_train && file_len
             });
@@ -153,7 +173,7 @@ pub fn select_dist<'a>(
 
 fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, backoff_alpha: f64) {
     let mut rng: rand::rngs::SmallRng = rand::make_rng();
-    let mut prefix_t: [u8; CTX_LEN] = [PREFILL_CT; CTX_LEN];
+    let mut prefix_t: [u8; CTX_LEN as usize] = [PREFILL_CT; CTX_LEN as usize];
     let mut output: Vec<u8> = Vec::with_capacity(SAMPLE_SEQ);
 
     let next_tokens: [tokens::TokenId; u8::MAX as usize + 1] = std::array::from_fn(|i| bag.get_id(tokens::TokenValue::Next(i as u8)).unwrap());
@@ -178,7 +198,7 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
                 } else if prefix_t.iter().all(|&x| x == PREFILL_CT) {
                     this_prefix_t = token_start;
                 } else {
-                    match bag.get_id(prefix_t.get((CTX_LEN - n_gram)..).unwrap()) {
+                    match bag.get_id(prefix_t.get(((CTX_LEN - n_gram) as usize)..).unwrap()) {
                         Some(id) => this_prefix_t = id,
                         None => return None,
                     }
@@ -205,9 +225,9 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
             Some(next_s) => {
                 match next_s {
                     tokens::TokenValue::Next(next) => {
-                        output.push(*next);
+                        output.push(next);
                         // The order and function are fucking correct, don't touch it
-                        prefix_t[0] = *next;
+                        prefix_t[0] = next;
                         prefix_t.rotate_left(1);
                     }
                     tokens::TokenValue::Special(special_t) => match special_t {
@@ -261,36 +281,35 @@ fn main() {
         chains.entry(tokens::ChainId(n_gram)).or_insert_with(|| std::collections::HashMap::with_hasher(ahash::RandomState::new()));
     }
 
-    let mut bag = wordbag::WordBag::with_capacity((u8::MAX as usize) * 5);
-    bag.setup_special_tokens();
+    let mut bag = wordbag::WordBag::new();
     bag.train_from_files(&test_files);
 
-    let bag_size: usize;
-    let chains_size: usize;
-
-    {
-        println!("\nBAG MEMORY USAGE:");
-        bag_size = memory::size_of_wordbag(&bag);
-        println!("WordBag: {:>12} bytes ({})", bag_size, memory::format_bytes(bag_size));
-    }
+    // let bag_size: usize;
+    // let chains_size: usize;
+    //
+    // {
+    //     println!("\nBAG MEMORY USAGE:");
+    //     // bag_size = memory::size_of_wordbag(&bag);
+    //     // println!("WordBag: {:>12} bytes ({})", bag_size, memory::format_bytes(bag_size));
+    // }
 
     train_chains_from_files(&bag, &mut chains, &test_files);
 
-    {
-        // memory usage stuff
-        chains_size = memory::size_of_token_chains(&chains);
-
-        let total_size = bag_size + chains_size;
-        println!("\nCHAIN MEMORY USAGE:");
-        println!("TokenChains: {:>12} bytes ({})", chains_size, memory::format_bytes(chains_size));
-        println!("\nPER-CHAIN MEMORY USAGE:");
-        for (chain_id, chain) in &chains {
-            let chain_size = memory::size_of_token_chain(chain);
-            println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
-        }
-
-        println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})", total_size, memory::format_bytes(total_size));
-    }
+    // {
+    //     // memory usage stuff
+    //     chains_size = memory::size_of_token_chains(&chains);
+    //
+    //     let total_size = bag_size + chains_size;
+    //     println!("\nCHAIN MEMORY USAGE:");
+    //     println!("TokenChains: {:>12} bytes ({})", chains_size, memory::format_bytes(chains_size));
+    //     println!("\nPER-CHAIN MEMORY USAGE:");
+    //     for (chain_id, chain) in &chains {
+    //         let chain_size = memory::size_of_token_chain(chain);
+    //         println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
+    //     }
+    //
+    //     println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})", total_size, memory::format_bytes(total_size));
+    // }
 
     for _ in 0..NUM_SAMPLES {
         println!("\n\nSAMPLE WITH BACKOFF_ALPHA = {:}\n", BACKOFF_ALPHA);

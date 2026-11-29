@@ -10,6 +10,7 @@ encoding_rs = "0.8.44"
 # chrono = { version = "0.4.45", features = ["serde"] }
 # flate2 = "1.1.11"
 glob = "0.3.4"
+hashbrown = { version = "0.17.2", features = ["rayon"] }
 indexmap = { version = "2.14.2", features = ["rayon"] }
 memmap2 = "0.9.12"
 rand = "0.10.4"

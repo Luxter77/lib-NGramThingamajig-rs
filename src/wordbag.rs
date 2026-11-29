@@ -1,13 +1,16 @@
 use std::hash::{BuildHasher, Hash, Hasher};
 
 use ahash::RandomState;
-use indexmap::{Equivalent, IndexSet};
+use hashbrown::HashTable;
+use hashbrown::hash_table::Entry;
+use indexmap::Equivalent;
 
 use crate::PREFILL_CT;
 use crate::io;
-use crate::text;
-use crate::tokens::{SpecialToken, TokenId, TokenValue, TokenSize};
 use crate::math;
+use crate::text;
+
+use crate::tokens::{ChainsSize, SpecialToken, TokenId, TokenSize, TokenValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenRef<'a> {
@@ -48,7 +51,7 @@ impl Equivalent<TokenValue> for TokenRef<'_> {
 
 pub trait TokenInput {
     fn as_token_ref(&self) -> TokenRef<'_>;
-    fn into_token_value(self) -> TokenValue;
+    // fn into_token_value(self) -> TokenValue;
 }
 
 impl TokenInput for TokenValue {
@@ -60,9 +63,9 @@ impl TokenInput for TokenValue {
         }
     }
 
-    fn into_token_value(self) -> TokenValue {
-        self
-    }
+    // fn into_token_value(self) -> TokenValue {
+    //     self
+    // }
 }
 
 impl TokenInput for &TokenValue {
@@ -70,9 +73,9 @@ impl TokenInput for &TokenValue {
         <TokenValue as TokenInput>::as_token_ref(*self)
     }
 
-    fn into_token_value(self) -> TokenValue {
-        TokenValue::clone(self)
-    }
+    // fn into_token_value(self) -> TokenValue {
+    //     TokenValue::clone(self)
+    // }
 }
 
 impl TokenInput for SpecialToken {
@@ -80,9 +83,9 @@ impl TokenInput for SpecialToken {
         TokenRef::Special(*self)
     }
 
-    fn into_token_value(self) -> TokenValue {
-        TokenValue::Special(self)
-    }
+    // fn into_token_value(self) -> TokenValue {
+    //     TokenValue::Special(self)
+    // }
 }
 
 impl TokenInput for &[u8] {
@@ -90,9 +93,9 @@ impl TokenInput for &[u8] {
         TokenRef::Normal(*self)
     }
 
-    fn into_token_value(self) -> TokenValue {
-        TokenValue::Normal(self.to_vec())
-    }
+    // fn into_token_value(self) -> TokenValue {
+    //     TokenValue::Normal(self.to_vec())
+    // }
 }
 
 impl TokenInput for &u8 {
@@ -100,9 +103,9 @@ impl TokenInput for &u8 {
         TokenRef::Next(**self)
     }
 
-    fn into_token_value(self) -> TokenValue {
-        TokenValue::Next(*self)
-    }
+    // fn into_token_value(self) -> TokenValue {
+    //     TokenValue::Next(*self)
+    // }
 }
 
 impl<const N: usize> TokenInput for &[u8; N] {
@@ -110,9 +113,9 @@ impl<const N: usize> TokenInput for &[u8; N] {
         TokenRef::Normal(self.as_slice())
     }
 
-    fn into_token_value(self) -> TokenValue {
-        TokenValue::Normal(self.to_vec())
-    }
+    // fn into_token_value(self) -> TokenValue {
+    //     TokenValue::Normal(self.to_vec())
+    // }
 }
 
 impl TokenInput for TokenRef<'_> {
@@ -120,91 +123,193 @@ impl TokenInput for TokenRef<'_> {
         *self
     }
 
-    fn into_token_value(self) -> TokenValue {
-        match self {
-            TokenRef::Special(special) => TokenValue::Special(special),
-            TokenRef::Normal(bytes) => TokenValue::Normal(bytes.to_vec()),
-            TokenRef::Next(byte) => TokenValue::Next(byte),
+    // fn into_token_value(self) -> TokenValue {
+    //     match self {
+    //         TokenRef::Special(special) => TokenValue::Special(special),
+    //         TokenRef::Normal(bytes) => TokenValue::Normal(bytes.to_vec()),
+    //         TokenRef::Next(byte) => TokenValue::Next(byte),
+    //     }
+    // }
+}
+
+#[inline]
+fn hash_bytes<S: BuildHasher>(build_hasher: &S, bytes: &[u8]) -> u64 {
+    let mut state = build_hasher.build_hasher();
+    state.write(bytes);
+    state.finish()
+}
+
+#[derive(Debug, Clone)]
+pub struct OrderBag {
+    order: ChainsSize,
+    arena: Vec<u8>,
+    table: HashTable<TokenSize>,
+    hasher: RandomState,
+}
+
+impl OrderBag {
+    pub fn with_capacity_and_hasher(order: ChainsSize, capacity: usize, hasher: RandomState) -> Self {
+        assert!(order > 0);
+        Self { order, arena: Vec::with_capacity(capacity * (order as usize)), table: HashTable::with_capacity(capacity), hasher }
+    }
+
+    #[inline]
+    fn slice_at(arena: &[u8], order: ChainsSize, id: TokenSize) -> &[u8] {
+        let stride = order as usize;
+        let start = (id as usize) * stride;
+        &arena[start..start + stride]
+    }
+
+    pub fn i2s(&self, token: TokenId) -> Option<&[u8]> {
+        if token.chain != self.order {
+            return None;
         }
+        let stride = self.order as usize;
+        let start = usize::try_from(token.id).ok()?.checked_mul(stride)?;
+        let end = start.checked_add(stride)?;
+        self.arena.get(start..end)
+    }
+
+    pub fn get_id(&self, token: &[u8]) -> Option<TokenId> {
+        debug_assert_eq!(token.len(), self.order as usize);
+
+        let hash = hash_bytes(&self.hasher, token);
+        let order = self.order;
+        let arena = &self.arena;
+
+        self.table.find(hash, |&id| Self::slice_at(arena, order, id) == token).map(|&id| TokenId { chain: order, id })
+    }
+
+    pub fn s2i(&mut self, token: &[u8]) -> TokenId {
+        debug_assert_eq!(token.len(), self.order as usize);
+
+        let hash = hash_bytes(&self.hasher, token);
+        let order = self.order;
+        let arena = &self.arena;
+        let hasher = &self.hasher;
+
+        let entry = self.table.entry(hash, |&id| Self::slice_at(arena, order, id) == token, |&id| hash_bytes(hasher, Self::slice_at(arena, order, id)));
+
+        match entry {
+            Entry::Occupied(occupied) => TokenId { chain: order, id: *occupied.get() },
+            Entry::Vacant(vacant) => {
+                let id = (self.arena.len() / (order as usize)) as TokenSize;
+                self.arena.extend_from_slice(token);
+                vacant.insert(id);
+                TokenId { chain: order, id }
+            }
+        }
+    }
+
+    pub fn shrink_to_fit(&mut self) {
+        self.arena.shrink_to_fit();
+
+        let order = self.order;
+        let arena = &self.arena;
+        let hasher = &self.hasher;
+
+        self.table.shrink_to_fit(|&id| hash_bytes(hasher, Self::slice_at(arena, order, id)));
     }
 }
 
 #[derive(Debug, Clone)]
-pub struct WordBag<S = RandomState> {
-    tokens: IndexSet<TokenValue, S>,
+pub struct WordBag {
+    orders: Vec<OrderBag>,
 }
 
-impl Default for WordBag<RandomState> {
+impl Default for WordBag {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl WordBag<RandomState> {
+impl WordBag {
     pub fn new() -> Self {
-        Self::with_capacity_and_hasher(0, RandomState::new())
-    }
-
-    pub fn with_capacity(capacity: usize) -> Self {
-        Self::with_capacity_and_hasher(capacity, RandomState::new())
-    }
-
-    pub fn setup_special_tokens(&mut self) {
-        for byte in u8::MIN..=u8::MAX {
-            self.s2i(TokenValue::Next(byte));
-        }
-        self.s2i(SpecialToken::Start);
-        self.s2i(SpecialToken::End);
-        self.s2i(SpecialToken::ZeroGram);
-        self.s2i(SpecialToken::WordListStart);
+        Self { orders: Vec::new() }
     }
 }
 
-impl<S: BuildHasher> WordBag<S> {
-    // pub fn with_hasher(hasher: S) -> Self {
-    //     Self::with_capacity_and_hasher(0, hasher)
-    // }
-
-    pub fn with_capacity_and_hasher(capacity: usize, hasher: S) -> Self {
-        Self { tokens: IndexSet::with_capacity_and_hasher(capacity, hasher) }
+impl WordBag {
+    pub fn get_or_create_order(&mut self, order: ChainsSize) -> &mut OrderBag {
+        if let Some(order_idx) = self.orders.iter().position(|x| x.order == order) {
+            return &mut self.orders[order_idx];
+        } else {
+            self.orders.push(OrderBag::with_capacity_and_hasher(order, 0, RandomState::new()));
+            return self.orders.last_mut().unwrap();
+        }
     }
 
-    // pub fn len(&self) -> usize {
-    //     self.tokens.len()
-    // }
-
-    // pub fn is_empty(&self) -> bool {
-    //     self.tokens.is_empty()
-    // }
-
-    pub fn i2s(&self, p_token: TokenId) -> Option<&TokenValue> {
-        let idx = usize::try_from(p_token.0).ok()?;
-        self.tokens.get_index(idx)
+    pub fn i2s(&self, p_token: TokenId) -> Option<TokenValue> {
+        if p_token.chain == 0 {
+            if p_token.id > u8::MAX as TokenSize {
+                Some(TokenValue::Special(SpecialToken::try_from(p_token.id).unwrap()))
+            } else {
+                Some(TokenValue::Next(p_token.id as u8))
+            }
+        } else {
+            if let Some(order_idx) = self.orders.iter().position(|x| x.order == p_token.chain) {
+                Some(TokenValue::Normal(self.orders[order_idx].i2s(p_token).unwrap().to_vec()))
+            } else {
+                None
+            }
+        }
     }
 
     pub fn get_id<T: TokenInput>(&self, s_token: T) -> Option<TokenId> {
-        self.tokens.get_index_of(&s_token.as_token_ref()).map(|idx| TokenId(idx as TokenSize))
+        match s_token.as_token_ref() {
+            TokenRef::Special(special) => {
+                let code = special as TokenSize;
+                if code <= u8::MAX as TokenSize { Some(TokenId { chain: 0, id: code }) } else { None }
+            }
+            TokenRef::Next(byte) => Some(TokenId { chain: 0, id: byte as TokenSize }),
+            TokenRef::Normal(bytes) => {
+                let order = bytes.len() as ChainsSize;
+                self.orders
+                    .iter()
+                    .find(|order_bag| order_bag.order == order)
+                    .and_then(|order_bag| order_bag.get_id(bytes))
+            }
+        }
     }
 
-    pub fn tokens_iter(&self) -> impl Iterator<Item = &TokenValue> {
-        self.tokens.iter()
-    }
+    // pub fn tokens_iter(&self) -> impl Iterator<Item = &TokenValue> {
+    //     self.tokens.iter()
+    // }
 
-    pub fn tokens_capacity(&self) -> usize {
-        self.tokens.capacity()
-    }
+    // pub fn tokens_capacity(&self) -> usize {
+    //     self.tokens.capacity()
+    // }
 
     // pub fn tokens_len(&self) -> usize {
     //     self.tokens.len()
     // }
 
     pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
-        if let Some(id) = self.get_id(s_token.as_token_ref()) {
-            return id;
-        }
+        let s_token = s_token.as_token_ref();
 
-        let (idx, _) = self.tokens.insert_full(s_token.into_token_value());
-        TokenId(idx as TokenSize)
+        if let Some(id) = self.get_id(s_token) {
+            return id;
+        } else {
+            match s_token {
+                TokenRef::Special(special) => {
+                    let code = special as TokenSize;
+                    if code <= u8::MAX as TokenSize {
+                        return TokenId { chain: 0, id: code };
+                    } else {
+                        panic!("Invalid special token code");
+                    }
+                }
+                TokenRef::Next(byte) => {
+                    return TokenId { chain: 0, id: byte as TokenSize };
+                }
+                TokenRef::Normal(bytes) => {
+                    let order = bytes.len() as ChainsSize;
+                    let order_bag = self.get_or_create_order(order);
+                    let id = order_bag.s2i(bytes);
+                    return id;
+                }
+            }
+        }
     }
 
     // pub fn keys(&self) -> impl ExactSizeIterator<Item = TokenId> {
@@ -218,16 +323,16 @@ impl<S: BuildHasher> WordBag<S> {
     pub fn train_from_files(&mut self, sources: &Vec<io::Source>) {
         println!("train_wordbag_from_files:");
 
-        let n_gram_iter = math::build_active_orders(); 
-        
+        let n_gram_iter = math::build_active_orders();
+
         for files in sources {
             for file in files.get_file_readers() {
                 'n_gram_iter: for &n_gram in n_gram_iter.iter() {
-                    if file.mmap.len() < n_gram + 1 || !file.chain_range.contains(&n_gram) || n_gram == 0 {
+                    if file.mmap.len() < (n_gram + 1).into() || !file.chain_range.contains(&n_gram) || n_gram == 0 {
                         continue 'n_gram_iter;
                     };
-                    
-                    let mut window_iterator = io::sliding_window_reader(&file.mmap, n_gram + 1);
+
+                    let mut window_iterator = io::sliding_window_reader(&file.mmap, (n_gram + 1).into());
                     let mut window: &[u8] = &[];
 
                     // First window is special
@@ -246,7 +351,12 @@ impl<S: BuildHasher> WordBag<S> {
                                 p_window[0] = PREFILL_CT;
 
                                 if let Some((&next_t, prefix_t)) = p_window.split_last() {
-                                    if !prefix_t.iter().all(|&x| x == PREFILL_CT) && text::is_valid_next_utf8_byte(next_t, prefix_t) {
+                                    #[cfg(not(feature = "constrained_sampler"))]
+                                    let utf8check: bool = true;
+                                    #[cfg(feature = "constrained_sampler")]
+                                    let utf8check: bool = text::is_valid_next_utf8_byte(next_t, prefix_t);
+
+                                    if !prefix_t.iter().all(|&x| x == PREFILL_CT) && utf8check {
                                         self.s2i(prefix_t);
                                     }
                                 }
@@ -254,7 +364,11 @@ impl<S: BuildHasher> WordBag<S> {
 
                             // Normal window proc
                             if let Some((&next_t, prefix_t)) = window.split_last() {
-                                if text::is_valid_next_utf8_byte(next_t, prefix_t) {
+                                #[cfg(not(feature = "constrained_sampler"))]
+                                let utf8check: bool = true;
+                                #[cfg(feature = "constrained_sampler")]
+                                let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+                                if utf8check {
                                     self.s2i(prefix_t);
                                 }
                             }
@@ -263,9 +377,15 @@ impl<S: BuildHasher> WordBag<S> {
 
                     // Rest of the windows
                     for i_window in window_iterator {
-                        window = i_window;
-                        if let Some((_, prefix_t)) = window.split_last() {
-                            self.s2i(prefix_t);
+                        if let Some((&next_t, prefix_t)) = i_window.split_last() {
+                            #[cfg(not(feature = "constrained_sampler"))]
+                            let utf8check: bool = true;
+                            #[cfg(feature = "constrained_sampler")]
+                            let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+                            if utf8check {
+                                window = i_window;
+                                self.s2i(prefix_t);
+                            };
                         }
                     }
 
@@ -275,6 +395,14 @@ impl<S: BuildHasher> WordBag<S> {
                     }
                 }
             }
+        }
+
+        self.shrink_to_fit();
+    }
+
+    fn shrink_to_fit(&mut self) {
+        for order_bag in self.orders.iter_mut() {
+            order_bag.shrink_to_fit();
         }
     }
 }

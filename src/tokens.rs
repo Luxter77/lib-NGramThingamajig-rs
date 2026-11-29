@@ -9,12 +9,16 @@ pub type TokenSize = u64;
 #[cfg(not(feature = "big_tokens"))]
 pub type TokenSize = u32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct TokenId(pub TokenSize);
-
+pub type ChainsSize = u8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct ChainId(pub usize);
+pub struct TokenId {
+    pub chain: ChainsSize,
+    pub id:    TokenSize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct ChainId(pub ChainsSize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct TokenCount(pub u64);
 
@@ -72,7 +76,7 @@ impl TokenDist {
     pub fn sample_basic(&self, rng: &mut rand::rngs::SmallRng) -> Option<TokenId> {
         // This function samples a token from the distribution.
         // The lion does not concern himself with the opinion of the UTF-8 state machine
-    
+
         match &self {
             TokenDist::Empty => return None,
             TokenDist::Single(id, _) => return Some(*id),
@@ -156,11 +160,26 @@ pub type TokenChains = BTreeMap<ChainId, TokenChain>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpecialToken {
-    Start,
-    End,
-    ZeroGram,
-    WordListStart,
+    Start = 1,
+    End = 2,
+    ZeroGram = 3,
+    WordListStart = 4,
 }
+
+impl TryFrom<TokenSize> for SpecialToken {
+    type Error = &'static str;
+
+    fn try_from(value: TokenSize) -> Result<Self, Self::Error> {
+        match value {
+            1 => Ok(SpecialToken::Start),
+            2 => Ok(SpecialToken::End),
+            3 => Ok(SpecialToken::ZeroGram),
+            4 => Ok(SpecialToken::WordListStart),
+            _ => Err("Invalid special token code"),
+        }
+    }
+}
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenValue {
