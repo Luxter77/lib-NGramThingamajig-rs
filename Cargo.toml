@@ -24,6 +24,7 @@ zzz = "0.3.2"
 [features]
 default = ["constrained_sampler", "chain_zero"]
 constrained_sampler = []
+flat_sampler = []
 chain_zero = []
 experiment-n_gram-skips = []
 big_tokens = []

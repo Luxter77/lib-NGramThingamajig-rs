@@ -69,31 +69,35 @@ impl TokenDist {
         if capacity <= 1 { TokenDist::Empty } else { TokenDist::Many(Box::new(HashMap::with_capacity_and_hasher(capacity, RandomState::new()))) }
     }
 
-    #[cfg(not(feature = "constrained_sampler"))]
     pub fn sample_basic(&self, rng: &mut rand::rngs::SmallRng) -> Option<TokenId> {
+        // This function samples a token from the distribution.
         // The lion does not concern himself with the opinion of the UTF-8 state machine
+    
         match &self {
             TokenDist::Empty => return None,
             TokenDist::Single(id, _) => return Some(*id),
             TokenDist::Many(map) => {
-                let total = map.values().map(|count| count.0).sum();
-                if total == 0 {
-                    return None;
-                };
-                let mut pick = rand::RngExt::random_range(rng, 0..total);
-                for (id, count) in map.iter() {
-                    if pick < count.0 {
-                        return Some(*id);
+                if cfg!(feature = "flat_sampler") {
+                    return map.keys().nth(rand::RngExt::random_range(rng, 0..map.len())).copied();
+                } else {
+                    let total = map.values().map(|count| count.0).sum();
+                    let mut pick = rand::RngExt::random_range(rng, 0..total);
+                    for (id, count) in map.iter() {
+                        if pick < count.0 {
+                            return Some(*id);
+                        }
+                        pick -= count.0;
                     }
-                    pick -= count.0;
+                    return None;
                 }
-                return None;
             }
         }
     }
 
-    #[cfg(feature = "constrained_sampler")]
     pub fn sample_constrained(&self, rng: &mut rand::rngs::SmallRng, allowed: &[TokenId]) -> Option<TokenId> {
+        /*
+        This function samples a token from the distribution, but only from the allowed tokens.
+        */
         match &self {
             TokenDist::Empty => return None,
             TokenDist::Single(id, count) => {
@@ -105,18 +109,19 @@ impl TokenDist {
             }
             TokenDist::Many(map) => {
                 let map: ahash::HashMap<&TokenId, &TokenCount> = map.iter().filter(|(id, _)| allowed.contains(*id)).collect();
-                let total = map.values().map(|count| count.0).sum();
-                if total == 0 {
-                    return None;
-                };
-                let mut pick = rand::RngExt::random_range(rng, 0..total);
-                for (&id, &count) in map.iter() {
-                    if pick < count.0 {
-                        return Some(*id);
+                if cfg!(feature = "flat_sampler") {
+                    return map.keys().nth(rand::RngExt::random_range(rng, 0..map.len())).copied().copied();
+                } else {
+                    let total = map.values().map(|count| count.0).sum();
+                    let mut pick = rand::RngExt::random_range(rng, 0..total);
+                    for (&id, &count) in map.iter() {
+                        if pick < count.0 {
+                            return Some(*id);
+                        }
+                        pick -= count.0;
                     }
-                    pick -= count.0;
+                    return None;
                 }
-                return None;
             }
         }
     }

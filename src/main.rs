@@ -195,14 +195,10 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
 
         let dist: &tokens::TokenDist = select_dist(&dists, zero_gram_dist, &allowed_next_ts, backoff_alpha, &mut rng);
 
-        let sample: tokens::TokenId;
-        #[cfg(feature = "constrained_sampler")]
-        {
-            sample = dist.sample_constrained(&mut rng, &allowed_next_ts).unwrap()
-        };
-        #[cfg(not(feature = "constrained_sampler"))]
-        {
-            sample = dist.sample_basic(&mut rng).unwrap()
+        let sample: tokens::TokenId = if cfg!(feature = "constrained_sampler") {
+            dist.sample_constrained(&mut rng, &allowed_next_ts).unwrap()
+        } else {
+            dist.sample_basic(&mut rng).unwrap()
         };
 
         match bag.i2s(sample) {
@@ -248,8 +244,7 @@ fn main() {
     );
 
     let test_files: Vec<io::Source> = vec![
-        // io::Source::from_glob((0000 ^ 0), CHAINS_START..=(CTX_LEN - 20), r"/home/subject/bin/*"),
-        io::Source::from_glob(0001, CHAINS_START..=(CTX_LEN - 20), r"src/*.rs"),
+        io::Source::from_glob(0001^0, CHAINS_START..=(CTX_LEN - 20), r"src/*.rs"),
     ];
 
     // init
