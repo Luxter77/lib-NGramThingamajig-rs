@@ -3,7 +3,6 @@ use std::hash::{BuildHasher, Hash, Hasher};
 use ahash::RandomState;
 use hashbrown::HashTable;
 use hashbrown::hash_table::Entry;
-use indexmap::Equivalent;
 
 use crate::PREFILL_CT;
 use crate::io;
@@ -34,17 +33,6 @@ impl Hash for TokenRef<'_> {
                 2u8.hash(state);
                 byte.hash(state);
             }
-        }
-    }
-}
-
-impl Equivalent<TokenValue> for TokenRef<'_> {
-    fn equivalent(&self, key: &TokenValue) -> bool {
-        match (self, key) {
-            (TokenRef::Special(a), TokenValue::Special(b)) => a == b,
-            (TokenRef::Normal(a), TokenValue::Normal(b)) => *a == b.as_slice(),
-            (TokenRef::Next(a), TokenValue::Next(b)) => a == b,
-            _ => false,
         }
     }
 }
