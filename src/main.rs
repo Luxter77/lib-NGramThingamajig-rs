@@ -34,9 +34,13 @@ fn train_chain_ngram(
 
     let token_start = bag.get_id(tokens::SpecialToken::Start).unwrap();
     let token_zero_gram = bag.get_id(tokens::SpecialToken::ZeroGram).unwrap();
-
+    let token_end = bag.get_id(tokens::SpecialToken::End).unwrap();
+    
+    let order_bag: Option<&wordbag::OrderBag> = bag.get_bag(n_gram);
+    
     // First window is special
     if n_gram != 0 {
+        let order_bag = order_bag.unwrap();
         if let Some(i_window) = window_iterator.next() {
             window = i_window;
 
@@ -76,7 +80,7 @@ fn train_chain_ngram(
                         if prefix_t.iter().all(|&x| x == 0) {
                             prefix_t_t = token_zero_gram;
                         } else {
-                            prefix_t_t = bag.get_id(prefix_t).unwrap();
+                            prefix_t_t = order_bag.get_id(prefix_t).unwrap();
                         }
                         dist = chain.entry(prefix_t_t).or_default();
                         // Using the weight for the start ones seem to generally produce poor resoults...
@@ -94,7 +98,7 @@ fn train_chain_ngram(
                 #[cfg(feature = "constrained_sampler")]
                 let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                 if utf8check {
-                    dist = chain.entry(bag.get_id(prefix_t).unwrap()).or_default();
+                    dist = chain.entry(order_bag.get_id(prefix_t).unwrap()).or_default();
                     dist.increment_weighted(next_tokens[next_t as usize], file_weight);
                 }
             }
@@ -110,7 +114,7 @@ fn train_chain_ngram(
             let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
             if utf8check {
                 window = i_window;
-                let prefix_key = if n_gram == 0 { token_zero_gram } else { bag.get_id(prefix_t).unwrap() };
+                let prefix_key = if n_gram != 0 { order_bag.unwrap().get_id(prefix_t).unwrap() } else { token_zero_gram };
                 dist = chain.entry(prefix_key).or_default();
                 dist.increment_weighted(next_tokens[next_t as usize], file_weight);
             }
@@ -119,8 +123,9 @@ fn train_chain_ngram(
 
     // Last window is also special
     if n_gram != 0 && window.len() > 0 {
-        dist = chain.entry(bag.get_id(&window[1..]).unwrap()).or_default();
-        dist.increment_weighted(bag.get_id(tokens::SpecialToken::End).unwrap(), file_weight);
+        let order_bag = order_bag.unwrap();
+        dist = chain.entry(order_bag.get_id(&window[1..]).unwrap()).or_default();
+        dist.increment_weighted(token_end, file_weight);
     }
 }
 

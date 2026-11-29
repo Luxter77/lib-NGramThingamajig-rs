@@ -3,6 +3,8 @@ use std::hash::{BuildHasher, Hash, Hasher};
 use ahash::RandomState;
 use hashbrown::HashTable;
 use hashbrown::hash_table::Entry;
+use rayon::iter::IntoParallelRefMutIterator;
+use rayon::iter::ParallelIterator;
 
 use crate::PREFILL_CT;
 use crate::io;
@@ -243,6 +245,13 @@ impl WordBag {
         }
     }
 
+    pub fn get_bag(&self, order: ChainsSize) -> Option<&OrderBag> {
+        match self.orders.iter().position(|x| x.order == order) {
+            Some(idx) => Some(&self.orders[idx]),
+            None => None,
+        }
+    }
+
     pub fn i2s(&self, p_token: TokenId) -> Option<TokenValue> {
         if p_token.chain == 0 {
             if p_token.id > u8::MAX as TokenSize {
@@ -268,60 +277,59 @@ impl WordBag {
             TokenRef::Next(byte) => Some(TokenId { chain: 0, id: byte as TokenSize }),
             TokenRef::Normal(bytes) => {
                 let order = bytes.len() as ChainsSize;
-                self.orders
-                    .iter()
-                    .find(|order_bag| order_bag.order == order)
-                    .and_then(|order_bag| order_bag.get_id(bytes))
+                self.orders.iter().find(|order_bag| order_bag.order == order).and_then(|order_bag| order_bag.get_id(bytes))
             }
         }
     }
 
-    pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
-        match s_token.as_token_ref() {
-            TokenRef::Special(special) => {
-                let code = special as TokenSize;
-                if code <= u8::MAX as TokenSize {
-                    return TokenId { chain: 0, id: code };
-                } else {
-                    panic!("Invalid special token code");
-                }
-            }
-            TokenRef::Next(byte) => {
-                return TokenId { chain: 0, id: byte as TokenSize };
-            }
-            TokenRef::Normal(bytes) => {
-                let order = bytes.len() as ChainsSize;
-                let order_bag = self.get_or_create_order(order);
-                let id = order_bag.s2i(bytes);
-                return id;
-            }
-        }
-    }
+    // pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
+    //     match s_token.as_token_ref() {
+    //         TokenRef::Special(special) => {
+    //             let code = special as TokenSize;
+    //             if code <= u8::MAX as TokenSize {
+    //                 return TokenId { chain: 0, id: code };
+    //             } else {
+    //                 panic!("Invalid special token code");
+    //             }
+    //         }
+    //         TokenRef::Next(byte) => {
+    //             return TokenId { chain: 0, id: byte as TokenSize };
+    //         }
+    //         TokenRef::Normal(bytes) => {
+    //             let order = bytes.len() as ChainsSize;
+    //             let order_bag = self.get_or_create_order(order);
+    //             let id = order_bag.s2i(bytes);
+    //             return id;
+    //         }
+    //     }
+    // }
 
     pub fn train_from_files(&mut self, sources: &Vec<io::Source>) {
         println!("train_wordbag_from_files:");
-
-        let n_gram_iter = math::build_active_orders();
-
+        math::build_active_orders().iter().filter(|&&x| x != 0).for_each(|&order| {
+            self.get_or_create_order(order);
+        });
         for files in sources {
             for file in files.get_file_readers() {
-                'n_gram_iter: for &n_gram in n_gram_iter.iter() {
-                    if file.mmap.len() < (n_gram + 1).into() || !file.chain_range.contains(&n_gram) || n_gram == 0 {
-                        continue 'n_gram_iter;
-                    };
+                let order_bags = self.orders.par_iter_mut().filter(|order| {
+                    let len = file.mmap.len() >= (order.order + 1).into();
+                    let range = file.chain_range.contains(&order.order);
+                    len && range
+                });
 
-                    let mut window_iterator = io::sliding_window_reader(&file.mmap, (n_gram + 1).into());
+                order_bags.for_each(|order| {
+                    let mut window_iterator = io::sliding_window_reader(&file.mmap, (order.order + 1).into());
                     let mut window: &[u8] = &[];
 
-                    // First window is special
-                    if n_gram != 0 {
+                    {
+                        // First window is special
                         if let Some(i_window) = window_iterator.next() {
                             window = i_window;
 
                             let mut p_window = i_window.to_vec();
 
                             // No, Jimmy, I don't care about files that start with 0x00 either
-                            for _ in 1..n_gram {
+                            for _ in 1..order.order {
                                 // Splowly replace the window with
                                 // prefill from left to right
                                 // pushint the right out of frame
@@ -335,7 +343,7 @@ impl WordBag {
                                     let utf8check: bool = text::is_valid_next_utf8_byte(next_t, prefix_t);
 
                                     if !prefix_t.iter().all(|&x| x == PREFILL_CT) && utf8check {
-                                        self.s2i(prefix_t);
+                                        order.s2i(prefix_t);
                                     }
                                 }
                             }
@@ -347,7 +355,7 @@ impl WordBag {
                                 #[cfg(feature = "constrained_sampler")]
                                 let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                                 if utf8check {
-                                    self.s2i(prefix_t);
+                                    order.s2i(prefix_t);
                                 }
                             }
                         }
@@ -362,19 +370,18 @@ impl WordBag {
                             let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                             if utf8check {
                                 window = i_window;
-                                self.s2i(prefix_t);
+                                order.s2i(prefix_t);
                             };
                         }
                     }
 
                     // Last window is also special
                     if window.len() > 0 {
-                        self.s2i(&window[1..]);
+                        order.s2i(&window[1..]);
                     }
-                }
+                });
             }
         }
-
         self.shrink_to_fit();
     }
 
