@@ -5,5 +5,11 @@
   },
   "[markdown]": {
     "editor.defaultFormatter": "DavidAnson.vscode-markdownlint"
-  }
+  },
+  "rust-analyzer.hover.memoryLayout.enable": true,
+  "rust-analyzer.hover.memoryLayout.alignment": "both", // options: "hexadecimal", "decimal", "both", "none"
+  "rust-analyzer.hover.memoryLayout.size": "both",      // options: "hexadecimal", "decimal", "both", "none"
+  "rust-analyzer.hover.memoryLayout.offset": "decimal",
+  "rust-analyzer.hover.memoryLayout.padding": "decimal",
+  "rust-analyzer.hover.memoryLayout.niches": true
 }
