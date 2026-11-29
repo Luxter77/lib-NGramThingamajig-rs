@@ -92,7 +92,7 @@ fn train_chain_ngram(
                 #[cfg(not(feature = "constrained_sampler"))]
                 let utf8check: bool = true;
                 #[cfg(feature = "constrained_sampler")]
-                let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+                let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                 if utf8check {
                     dist = chain.entry(bag.get_id(prefix_t).unwrap()).or_default();
                     dist.increment_weighted(next_tokens[next_t as usize], file_weight);
@@ -107,7 +107,7 @@ fn train_chain_ngram(
             #[cfg(not(feature = "constrained_sampler"))]
             let utf8check: bool = true;
             #[cfg(feature = "constrained_sampler")]
-            let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+            let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
             if utf8check {
                 window = i_window;
                 let prefix_key = if n_gram == 0 { token_zero_gram } else { bag.get_id(prefix_t).unwrap() };

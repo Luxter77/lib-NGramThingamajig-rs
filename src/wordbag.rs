@@ -363,7 +363,7 @@ impl WordBag {
                                 #[cfg(not(feature = "constrained_sampler"))]
                                 let utf8check: bool = true;
                                 #[cfg(feature = "constrained_sampler")]
-                                let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+                                let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                                 if utf8check {
                                     self.s2i(prefix_t);
                                 }
@@ -377,7 +377,7 @@ impl WordBag {
                             #[cfg(not(feature = "constrained_sampler"))]
                             let utf8check: bool = true;
                             #[cfg(feature = "constrained_sampler")]
-                            let utf8check: bool = prefix_t.len() >= 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
+                            let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                             if utf8check {
                                 window = i_window;
                                 self.s2i(prefix_t);
