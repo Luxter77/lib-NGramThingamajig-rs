@@ -160,10 +160,10 @@ pub type TokenChains = BTreeMap<ChainId, TokenChain>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SpecialToken {
-    Start = 1,
-    End = 2,
-    ZeroGram = 3,
-    WordListStart = 4,
+    Start = 257,
+    End = 258,
+    ZeroGram = 259,
+    WordListStart = 260,
 }
 
 impl TryFrom<TokenSize> for SpecialToken {
@@ -171,10 +171,10 @@ impl TryFrom<TokenSize> for SpecialToken {
 
     fn try_from(value: TokenSize) -> Result<Self, Self::Error> {
         match value {
-            1 => Ok(SpecialToken::Start),
-            2 => Ok(SpecialToken::End),
-            3 => Ok(SpecialToken::ZeroGram),
-            4 => Ok(SpecialToken::WordListStart),
+            257 => Ok(SpecialToken::Start),
+            258 => Ok(SpecialToken::End),
+            259 => Ok(SpecialToken::ZeroGram),
+            260 => Ok(SpecialToken::WordListStart),
             _ => Err("Invalid special token code"),
         }
     }

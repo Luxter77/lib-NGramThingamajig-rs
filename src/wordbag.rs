@@ -254,7 +254,7 @@ impl WordBag {
 
     pub fn i2s(&self, p_token: TokenId) -> Option<TokenValue> {
         if p_token.chain == 0 {
-            if p_token.id > u8::MAX as TokenSize {
+            if p_token.id >= u8::MAX as TokenSize + 1 {
                 Some(TokenValue::Special(SpecialToken::try_from(p_token.id).unwrap()))
             } else {
                 Some(TokenValue::Next(p_token.id as u8))
@@ -272,7 +272,7 @@ impl WordBag {
         match s_token.as_token_ref() {
             TokenRef::Special(special) => {
                 let code = special as TokenSize;
-                if code <= u8::MAX as TokenSize { Some(TokenId { chain: 0, id: code }) } else { None }
+                if code >= 256 { Some(TokenId { chain: 0, id: code }) } else { None }
             }
             TokenRef::Next(byte) => Some(TokenId { chain: 0, id: byte as TokenSize }),
             TokenRef::Normal(bytes) => {
@@ -282,27 +282,6 @@ impl WordBag {
         }
     }
 
-    // pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
-    //     match s_token.as_token_ref() {
-    //         TokenRef::Special(special) => {
-    //             let code = special as TokenSize;
-    //             if code <= u8::MAX as TokenSize {
-    //                 return TokenId { chain: 0, id: code };
-    //             } else {
-    //                 panic!("Invalid special token code");
-    //             }
-    //         }
-    //         TokenRef::Next(byte) => {
-    //             return TokenId { chain: 0, id: byte as TokenSize };
-    //         }
-    //         TokenRef::Normal(bytes) => {
-    //             let order = bytes.len() as ChainsSize;
-    //             let order_bag = self.get_or_create_order(order);
-    //             let id = order_bag.s2i(bytes);
-    //             return id;
-    //         }
-    //     }
-    // }
 
     pub fn train_from_files(&mut self, sources: &Vec<io::Source>) {
         println!("train_wordbag_from_files:");
