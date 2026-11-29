@@ -304,6 +304,7 @@ fn main() {
                 memory::format_bytes(order_size)
             );
         }
+        println!();
     }
 
     train_chains_from_files(&bag, &mut chains, &test_files);
@@ -314,14 +315,14 @@ fn main() {
 
         let total_size = bag_size + chains_size;
         println!("\nCHAIN MEMORY USAGE:");
-        println!("TokenChains: {:>12} bytes ({})", chains_size, memory::format_bytes(chains_size));
+        println!("TokenChains: {:>12} bytes ({})\n", chains_size, memory::format_bytes(chains_size));
         println!("\nPER-CHAIN MEMORY USAGE:");
         for (chain_id, chain) in &chains {
             let chain_size = memory::size_of_token_chain(chain);
             println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
         }
 
-        println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})", total_size, memory::format_bytes(total_size));
+        println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})\n", total_size, memory::format_bytes(total_size));
     }
 
     for _ in 0..NUM_SAMPLES {
