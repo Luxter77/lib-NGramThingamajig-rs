@@ -327,7 +327,7 @@ fn main() {
             println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
         }
 
-        println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})\n", total_size, memory::format_bytes(total_size));
+        println!("\nTotal Memory Usage (Bag + Chain): {:>12} bytes ({})\n", total_size, memory::format_bytes(total_size));
     }
 
     for _ in 0..NUM_SAMPLES {
