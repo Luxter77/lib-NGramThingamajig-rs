@@ -1,5 +1,6 @@
 mod io;
 mod math;
+mod memory;
 mod text;
 mod tokens;
 mod wordbag;
@@ -11,7 +12,7 @@ const CTX_LEN: usize = 24;
 const SAMPLE_SEQ: usize = 10000;
 const PREFILL_CT: u8 = 0;
 const NUM_SAMPLES: usize = 10;
-const BACKOFF_ALPHA: f64 = 0.25;
+const BACKOFF_ALPHA: f64 = 0.35;
 
 #[cfg(feature = "chain_zero")]
 const CHAINS_START: usize = 0;
@@ -43,7 +44,7 @@ fn train_chain_ngram(
 
             // Token Start
             if let Some(&first) = p_window.first() {
-                if text::is_valid_next_utf8_byte(first, &[]) {                    
+                if text::is_valid_next_utf8_byte(first, &[]) {
                     // Using the weight for the start ones seem to generally produce poor resoults...
                     // TODO: Put a feature flag on this
                     // chain.entry(token_start).or_default().increment_weighted(next_tokens[first as usize], file_weight);
@@ -106,7 +107,7 @@ fn train_chain_ngram(
 fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenChains, sources: &Vec<io::Source>) {
     let next_tokens: [tokens::TokenId; u8::MAX as usize + 1] = std::array::from_fn(|i| bag.get_id(tokens::TokenValue::Next(i as u8)).unwrap());
     let train_ngrams: Vec<usize> = math::build_active_orders();
-    
+
     println!("train_chains_from_files:");
     for source in sources {
         for file in source.get_file_readers() {
@@ -116,7 +117,7 @@ fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenCha
                 let chain_range = file.chain_range.contains(&n_gram);
                 let chain_train = train_ngrams.contains(&n_gram);
                 let file_len = file.mmap.len() >= n_gram + 1;
-                
+
                 chain_range && chain_train && file_len
             });
 
@@ -169,7 +170,8 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
         allowed_next_ts.push(token_end);
 
         let dists: Vec<&tokens::TokenDist> = n_gram_iter
-            .iter().filter_map(|&n_gram| {
+            .iter()
+            .filter_map(|&n_gram| {
                 let this_prefix_t: tokens::TokenId;
                 if n_gram == 0 {
                     this_prefix_t = token_zero_gram;
@@ -240,36 +242,67 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
 }
 
 fn main() {
+    println!(
+        "With config:\n\tCTX_LEN = {:}\n\tSAMPLE_SEQ = {:}\n\tPREFILL_CT = {:}\n\tNUM_SAMPLES = {:}\n\tBACKOFF_ALPHA = {:}\n",
+        CTX_LEN, SAMPLE_SEQ, PREFILL_CT, NUM_SAMPLES, BACKOFF_ALPHA
+    );
+
     let test_files: Vec<io::Source> = vec![
-        io::Source::from_glob(1, CHAINS_START..=(CTX_LEN - 04), r"target/release/lib-ngramthingamajig-rs"),
-        // io::Source::from_glob(0, CHAINS_START..=(CTX_LEN - 04), r"/home/subject/bin/*"),
-        io::Source::from_glob(1, CHAINS_START..=(CTX_LEN - 04), r"src/*.rs"),
+        // io::Source::from_glob((0000 ^ 0), CHAINS_START..=(CTX_LEN - 20), r"/home/subject/bin/*"),
+        io::Source::from_glob(0001, CHAINS_START..=(CTX_LEN - 20), r"src/*.rs"),
     ];
 
     // init
     let mut chains: tokens::TokenChains = tokens::TokenChains::new();
+
+    println!("Building bag+chains for n-grams: {:?}", math::build_active_orders());
 
     #[cfg(feature = "chain_zero")]
     chains.insert(tokens::ChainId(0), std::collections::HashMap::with_capacity_and_hasher(1, ahash::RandomState::new()));
 
     chains.insert(tokens::ChainId(1), std::collections::HashMap::with_capacity_and_hasher(u8::MAX as usize, ahash::RandomState::new()));
 
-    for n_gram in 2..=CTX_LEN {
-        chains.insert(tokens::ChainId(n_gram), std::collections::HashMap::with_hasher(ahash::RandomState::new()));
+    for n_gram in math::build_active_orders() {
+        chains.entry(tokens::ChainId(n_gram)).or_insert_with(|| std::collections::HashMap::with_hasher(ahash::RandomState::new()));
     }
 
     let mut bag = wordbag::WordBag::with_capacity((u8::MAX as usize) * 5);
     bag.setup_special_tokens();
     bag.train_from_files(&test_files);
 
+    let bag_size: usize;
+    let chains_size: usize;
+
+    {
+        println!("\nBAG MEMORY USAGE:");
+        bag_size = memory::size_of_wordbag(&bag);
+        println!("WordBag: {:>12} bytes ({})", bag_size, memory::format_bytes(bag_size));
+    }
+
     train_chains_from_files(&bag, &mut chains, &test_files);
+
+    {
+        // memory usage stuff
+        chains_size = memory::size_of_token_chains(&chains);
+
+        let total_size = bag_size + chains_size;
+        println!("\nCHAIN MEMORY USAGE:");
+        println!("TokenChains: {:>12} bytes ({})", chains_size, memory::format_bytes(chains_size));
+        println!("\nPER-CHAIN MEMORY USAGE:");
+        for (chain_id, chain) in &chains {
+            let chain_size = memory::size_of_token_chain(chain);
+            println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
+        }
+
+        println!("Total Memory Usage (Bag + Chain): {:>12} bytes ({})", total_size, memory::format_bytes(total_size));
+    }
 
     for _ in 0..NUM_SAMPLES {
         println!("\n\nSAMPLE WITH BACKOFF_ALPHA = {:}\n", BACKOFF_ALPHA);
         sample_chains_backoff(&bag, &chains, BACKOFF_ALPHA);
-        println!("SAMPLE WITH BACKOFF_ALPHA = {:}", BACKOFF_ALPHA * 2.0);
-        sample_chains_backoff(&bag, &chains, BACKOFF_ALPHA * 2.0);
-        println!("SAMPLE WITH BACKOFF_ALPHA = {:}", BACKOFF_ALPHA * 10.0);
-        sample_chains_backoff(&bag, &chains, BACKOFF_ALPHA * 10.0);
+        // println!("SAMPLE WITH BACKOFF_ALPHA = {:}", BACKOFF_ALPHA * 2.0);
+        // sample_chains_backoff(&bag, &chains, BACKOFF_ALPHA * 2.0);
+        // println!("SAMPLE WITH BACKOFF_ALPHA = {:}", BACKOFF_ALPHA * 10.0);
+        // sample_chains_backoff(&bag, &chains, BACKOFF_ALPHA * 10.0);
     }
 }

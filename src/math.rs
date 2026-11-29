@@ -34,3 +34,16 @@ pub fn build_active_orders() -> Vec<usize> {
         orders
     }
 }
+
+/* Statistics for each sample */
+// struct SampleStats {
+//     pub bytes_counts: [[usize; 256]; crate::CTX_LEN + 1],
+// }
+
+// impl SampleStats {
+//     pub fn new() -> Self {
+//         SampleStats {
+//             bytes_counts: [[0; 256]; crate::CTX_LEN + 1],
+//         }
+//     }
+// }

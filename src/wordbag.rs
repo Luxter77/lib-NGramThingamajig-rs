@@ -6,7 +6,7 @@ use indexmap::{Equivalent, IndexSet};
 use crate::PREFILL_CT;
 use crate::io;
 use crate::text;
-use crate::tokens::{SpecialToken, TokenId, TokenValue};
+use crate::tokens::{SpecialToken, TokenId, TokenValue, TokenSize};
 use crate::math;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,8 +183,20 @@ impl<S: BuildHasher> WordBag<S> {
     }
 
     pub fn get_id<T: TokenInput>(&self, s_token: T) -> Option<TokenId> {
-        self.tokens.get_index_of(&s_token.as_token_ref()).map(|idx| TokenId(idx as u64))
+        self.tokens.get_index_of(&s_token.as_token_ref()).map(|idx| TokenId(idx as TokenSize))
     }
+
+    pub fn tokens_iter(&self) -> impl Iterator<Item = &TokenValue> {
+        self.tokens.iter()
+    }
+
+    pub fn tokens_capacity(&self) -> usize {
+        self.tokens.capacity()
+    }
+
+    // pub fn tokens_len(&self) -> usize {
+    //     self.tokens.len()
+    // }
 
     pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
         if let Some(id) = self.get_id(s_token.as_token_ref()) {
@@ -192,11 +204,11 @@ impl<S: BuildHasher> WordBag<S> {
         }
 
         let (idx, _) = self.tokens.insert_full(s_token.into_token_value());
-        TokenId(idx as u64)
+        TokenId(idx as TokenSize)
     }
 
     // pub fn keys(&self) -> impl ExactSizeIterator<Item = TokenId> {
-    //     (0..self.tokens.len()).map(|idx| TokenId(idx as u64))
+    //     (0..self.tokens.len()).map(|idx| TokenId(idx as TokenSize))
     // }
 
     // pub fn values(&self) -> impl ExactSizeIterator<Item = &TokenValue> {

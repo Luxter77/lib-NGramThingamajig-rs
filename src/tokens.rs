@@ -3,8 +3,16 @@ use std::hash::{Hash, Hasher};
 
 use ahash::RandomState;
 
+#[cfg(feature = "big_tokens")]
+pub type TokenSize = u64;
+
+#[cfg(not(feature = "big_tokens"))]
+pub type TokenSize = u32;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct TokenId(pub u64);
+pub struct TokenId(pub TokenSize);
+
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct ChainId(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
