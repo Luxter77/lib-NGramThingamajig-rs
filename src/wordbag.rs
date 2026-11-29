@@ -277,29 +277,23 @@ impl WordBag {
     }
 
     pub fn s2i<T: TokenInput>(&mut self, s_token: T) -> TokenId {
-        let s_token = s_token.as_token_ref();
-
-        if let Some(id) = self.get_id(s_token) {
-            return id;
-        } else {
-            match s_token {
-                TokenRef::Special(special) => {
-                    let code = special as TokenSize;
-                    if code <= u8::MAX as TokenSize {
-                        return TokenId { chain: 0, id: code };
-                    } else {
-                        panic!("Invalid special token code");
-                    }
+        match s_token.as_token_ref() {
+            TokenRef::Special(special) => {
+                let code = special as TokenSize;
+                if code <= u8::MAX as TokenSize {
+                    return TokenId { chain: 0, id: code };
+                } else {
+                    panic!("Invalid special token code");
                 }
-                TokenRef::Next(byte) => {
-                    return TokenId { chain: 0, id: byte as TokenSize };
-                }
-                TokenRef::Normal(bytes) => {
-                    let order = bytes.len() as ChainsSize;
-                    let order_bag = self.get_or_create_order(order);
-                    let id = order_bag.s2i(bytes);
-                    return id;
-                }
+            }
+            TokenRef::Next(byte) => {
+                return TokenId { chain: 0, id: byte as TokenSize };
+            }
+            TokenRef::Normal(bytes) => {
+                let order = bytes.len() as ChainsSize;
+                let order_bag = self.get_or_create_order(order);
+                let id = order_bag.s2i(bytes);
+                return id;
             }
         }
     }
