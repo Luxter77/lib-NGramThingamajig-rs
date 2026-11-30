@@ -32,7 +32,7 @@ fn hashbrown_table_bytes<T>(capacity: usize) -> usize {
     (total + align - 1) & !(align - 1)
 }
 
-pub fn heap_size_of_token_dist(dist: &TokenDist) -> usize {
+fn heap_size_of_token_dist(dist: &TokenDist) -> usize {
     match dist {
         TokenDist::Empty | TokenDist::Single(_, _) => 0,
         TokenDist::Many(map) => {
@@ -42,31 +42,31 @@ pub fn heap_size_of_token_dist(dist: &TokenDist) -> usize {
     }
 }
 
-pub fn heap_size_of_token_chain(chain: &TokenChain) -> usize {
+fn heap_size_of_token_chain(chain: &TokenChain) -> usize {
     let table_bytes = hashbrown_table_bytes::<(TokenId, TokenDist)>(chain.capacity());
     let dist_heap_bytes: usize = chain.values().map(heap_size_of_token_dist).sum();
     table_bytes + dist_heap_bytes
 }
 
-pub fn size_of_token_chain(chain: &TokenChain) -> usize {
+fn size_of_token_chain(chain: &TokenChain) -> usize {
     size_of_val(chain) + heap_size_of_token_chain(chain)
 }
 
-pub fn size_of_token_chains(chains: &TokenChains) -> usize {
+fn size_of_token_chains(chains: &TokenChains) -> usize {
     let base = size_of_val(chains);
     let entries: usize = chains.values().map(|chain| size_of::<ChainId>() + size_of_token_chain(chain)).sum();
     base + entries
 }
 
-pub fn heap_size_of_order_bag(order_bag: &OrderBag) -> usize {
+fn heap_size_of_order_bag(order_bag: &OrderBag) -> usize {
     order_bag.arena_capacity() + order_bag.table_allocation_size()
 }
 
-pub fn size_of_order_bag(order_bag: &OrderBag) -> usize {
+fn size_of_order_bag(order_bag: &OrderBag) -> usize {
     size_of_val(order_bag) + heap_size_of_order_bag(order_bag)
 }
 
-pub fn size_of_wordbag(bag: &WordBag) -> usize {
+fn size_of_wordbag(bag: &WordBag) -> usize {
     let base = size_of_val(bag);
     let orders_vec_bytes = bag.orders_capacity() * size_of::<OrderBag>();
     let order_heap_bytes: usize = bag.orders().iter().map(heap_size_of_order_bag).sum();
@@ -89,4 +89,32 @@ pub fn format_bytes(bytes: usize) -> String {
     } else {
         format!("{} B", bytes)
     }
+}
+
+pub fn print_bag_size(bag: &WordBag) -> usize {
+    let bag_size: usize = size_of_wordbag(&bag);
+    println!("\nPER-ORDER BAG MEMORY USAGE:");
+    let mut orders: Vec<&OrderBag> = bag.orders().iter().collect();
+    orders.sort_by_key(|ob| ob.order());
+    for order_bag in orders {
+        let order_size = size_of_order_bag(order_bag);
+        println!("Order({:>3}): {:>10} tokens, {:>12} bytes ({})", order_bag.order(), order_bag.len(), order_size, format_bytes(order_size));
+    }
+    println!("\nBAG MEMORY USAGE:");
+    println!("WordBag: {:>12} bytes ({})\n", bag_size, format_bytes(bag_size));
+
+    return bag_size;
+}
+
+pub fn print_chain_size(chains: &TokenChains) -> usize {
+    let chains_size: usize = size_of_token_chains(chains);
+
+    println!("\nCHAIN MEMORY USAGE:");
+    println!("\tTokenChains: {:>12} bytes ({})\n", chains_size, format_bytes(chains_size));
+    println!("PER-CHAIN MEMORY USAGE:");
+    for (chain_id, chain) in chains {
+        let chain_size = size_of_token_chain(chain);
+        println!("\tChain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, format_bytes(chain_size));
+    }
+    return chains_size;
 }

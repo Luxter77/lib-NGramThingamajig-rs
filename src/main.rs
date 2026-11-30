@@ -9,10 +9,10 @@ use rayon::iter::{IntoParallelRefMutIterator, ParallelIterator};
 use zzz::ProgressBarIterExt as _;
 
 const CTX_LEN: tokens::ChainsSize = 24;
-const SAMPLE_SEQ: usize = 10000;
+const SAMPLE_SEQ: usize = 5000;
 const PREFILL_CT: u8 = 0;
 const NUM_SAMPLES: usize = 10;
-const BACKOFF_ALPHA: f64 = 0.35;
+const BACKOFF_ALPHA: f64 = 5.00;
 
 #[cfg(feature = "chain_zero")]
 const CHAINS_START: tokens::ChainsSize = 0;
@@ -35,9 +35,9 @@ fn train_chain_ngram(
     let token_start = bag.get_id(tokens::SpecialToken::Start).unwrap();
     let token_zero_gram = bag.get_id(tokens::SpecialToken::ZeroGram).unwrap();
     let token_end = bag.get_id(tokens::SpecialToken::End).unwrap();
-    
+
     let order_bag: Option<&wordbag::OrderBag> = bag.get_bag(n_gram);
-    
+
     // First window is special
     if n_gram != 0 {
         let order_bag = order_bag.unwrap();
@@ -127,6 +127,8 @@ fn train_chain_ngram(
         dist = chain.entry(order_bag.get_id(&window[1..]).unwrap()).or_default();
         dist.increment_weighted(token_end, file_weight);
     }
+
+    chain.shrink_to_fit();
 }
 
 fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenChains, sources: &Vec<io::Source>) {
@@ -268,9 +270,7 @@ fn main() {
         CTX_LEN, SAMPLE_SEQ, PREFILL_CT, NUM_SAMPLES, BACKOFF_ALPHA
     );
 
-    let test_files: Vec<io::Source> = vec![
-        io::Source::from_glob(0001^0, CHAINS_START..=(CTX_LEN - 20), r"src/*.rs"),
-    ];
+    let test_files: Vec<io::Source> = vec![io::Source::from_glob(0001 ^ 0, CHAINS_START..=(CTX_LEN - 20), r"src/*.rs")];
 
     // init
     let mut chains: tokens::TokenChains = tokens::TokenChains::new();
@@ -279,9 +279,7 @@ fn main() {
 
     #[cfg(feature = "chain_zero")]
     chains.insert(tokens::ChainId(0), std::collections::HashMap::with_capacity_and_hasher(1, ahash::RandomState::new()));
-
     chains.insert(tokens::ChainId(1), std::collections::HashMap::with_capacity_and_hasher(u8::MAX as usize, ahash::RandomState::new()));
-
     for n_gram in math::build_active_orders() {
         chains.entry(tokens::ChainId(n_gram)).or_insert_with(|| std::collections::HashMap::with_hasher(ahash::RandomState::new()));
     }
@@ -289,46 +287,13 @@ fn main() {
     let mut bag = wordbag::WordBag::new();
     bag.train_from_files(&test_files);
 
-    let bag_size: usize;
-    let chains_size: usize;
-
-    {
-        bag_size = memory::size_of_wordbag(&bag);
-        println!("\nBAG MEMORY USAGE:");
-        println!("WordBag: {:>12} bytes ({})", bag_size, memory::format_bytes(bag_size));
-        println!("\nPER-ORDER BAG MEMORY USAGE:");
-        let mut orders: Vec<&wordbag::OrderBag> = bag.orders().iter().collect();
-        orders.sort_by_key(|ob| ob.order());
-        for order_bag in orders {
-            let order_size = memory::size_of_order_bag(order_bag);
-            println!(
-                "Order({:>3}): {:>10} tokens, {:>12} bytes ({})",
-                order_bag.order(),
-                order_bag.len(),
-                order_size,
-                memory::format_bytes(order_size)
-            );
-        }
-        println!();
-    }
+    let bag_size: usize = memory::print_bag_size(&bag);
 
     train_chains_from_files(&bag, &mut chains, &test_files);
 
-    {
-        // memory usage stuff
-        chains_size = memory::size_of_token_chains(&chains);
+    let chains_size: usize = memory::print_chain_size(&chains);
 
-        let total_size = bag_size + chains_size;
-        println!("\nCHAIN MEMORY USAGE:");
-        println!("TokenChains: {:>12} bytes ({})\n", chains_size, memory::format_bytes(chains_size));
-        println!("\nPER-CHAIN MEMORY USAGE:");
-        for (chain_id, chain) in &chains {
-            let chain_size = memory::size_of_token_chain(chain);
-            println!("Chain({:>3}): {:>10} keys, {:>12} bytes ({})", chain_id.0, chain.len(), chain_size, memory::format_bytes(chain_size));
-        }
-
-        println!("\nTotal Memory Usage (Bag + Chain): {:>12} bytes ({})\n", total_size, memory::format_bytes(total_size));
-    }
+    println!("\nTotal Memory Usage (Bag + Chain): {:>12} bytes ({})\n", bag_size + chains_size, memory::format_bytes(bag_size + chains_size));
 
     for _ in 0..NUM_SAMPLES {
         println!("\n\nSAMPLE WITH BACKOFF_ALPHA = {:}\n", BACKOFF_ALPHA);
