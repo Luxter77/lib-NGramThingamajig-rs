@@ -121,3 +121,5 @@ When you establish an architectural decision, identify a recurring user preferen
 The root .gitignore currently ignores .agents/CONTEXT.md and .agents/CONTEXT.md.d/. Keep these notes local unless the user explicitly authorizes a change to that tracking behavior.
 
 If you are asked to remember something, record it in .agents/CONTEXT.md or a relevant supplemental note. Check these files before asking the user about a project-specific rule.
+
+You NEED to read at least the main CONTEXT file once before doing any work.
