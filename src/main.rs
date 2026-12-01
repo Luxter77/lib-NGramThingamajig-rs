@@ -57,7 +57,7 @@ fn train_chain_ngram(
                     // Using the weight for the start ones seem to generally produce poor resoults...
                     // TODO: Put a feature flag on this
                     // chain.entry(token_start).or_default().increment_weighted(next_tokens[first as usize], file_weight);
-                    chain.entry(token_start).or_default().increment(next_tokens[first as usize]);
+                    chain.entry(token_start).or_default().increment(next_tokens[first as usize].id);
                 }
             }
 
@@ -86,7 +86,7 @@ fn train_chain_ngram(
                         // Using the weight for the start ones seem to generally produce poor resoults...
                         // TODO: Put a feature flag on this
                         // dist.increment_weighted(next_tokens[next_t as usize], file_weight);
-                        dist.increment(next_tokens[next_t as usize]);
+                        dist.increment(next_tokens[next_t as usize].id);
                     }
                 }
             }
@@ -99,7 +99,7 @@ fn train_chain_ngram(
                 let utf8check: bool = prefix_t.len() < 4 || text::is_valid_next_utf8_byte(next_t, prefix_t);
                 if utf8check {
                     dist = chain.entry(order_bag.get_id(prefix_t).unwrap()).or_default();
-                    dist.increment_weighted(next_tokens[next_t as usize], file_weight);
+                    dist.increment_weighted(next_tokens[next_t as usize].id, file_weight);
                 }
             }
         }
@@ -116,7 +116,7 @@ fn train_chain_ngram(
                 window = i_window;
                 let prefix_key = if n_gram != 0 { order_bag.unwrap().get_id(prefix_t).unwrap() } else { token_zero_gram };
                 dist = chain.entry(prefix_key).or_default();
-                dist.increment_weighted(next_tokens[next_t as usize], file_weight);
+                dist.increment_weighted(next_tokens[next_t as usize].id, file_weight);
             }
         }
     }
@@ -125,7 +125,7 @@ fn train_chain_ngram(
     if n_gram != 0 && window.len() > 0 {
         let order_bag = order_bag.unwrap();
         dist = chain.entry(order_bag.get_id(&window[1..]).unwrap()).or_default();
-        dist.increment_weighted(token_end, file_weight);
+        dist.increment_weighted(token_end.id, file_weight);
     }
 
     chain.shrink_to_fit();
@@ -158,7 +158,7 @@ fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenCha
 pub fn select_dist<'a>(
     dists: &[&'a tokens::TokenDist],
     zero_gram: &'a tokens::TokenDist,
-    allowed: &[tokens::TokenId],
+    allowed: &[tokens::TokenSize],
     alpha: f64,
     rng: &mut rand::rngs::SmallRng,
 ) -> &'a tokens::TokenDist {
@@ -192,9 +192,9 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
 
     println!("sample_chains:");
     'sample: for _ in (0..SAMPLE_SEQ).progress() {
-        let mut allowed_next_ts: Vec<tokens::TokenId> =
-            text::valid_next_utf8_bytes(&prefix_t).iter().cloned().flatten().map(|x| next_tokens[x as usize]).collect();
-        allowed_next_ts.push(token_end);
+        let mut allowed_next_ts: Vec<tokens::TokenSize> =
+            text::valid_next_utf8_bytes(&prefix_t).iter().cloned().flatten().map(|x| next_tokens[x as usize].id).collect();
+        allowed_next_ts.push(token_end.id);
 
         let dists: Vec<&tokens::TokenDist> = n_gram_iter
             .iter()
@@ -222,10 +222,13 @@ fn sample_chains_backoff(bag: &wordbag::WordBag, chains: &tokens::TokenChains, b
 
         let dist: &tokens::TokenDist = select_dist(&dists, zero_gram_dist, &allowed_next_ts, backoff_alpha, &mut rng);
 
-        let sample: tokens::TokenId = if cfg!(feature = "constrained_sampler") {
-            dist.sample_constrained(&mut rng, &allowed_next_ts).unwrap()
-        } else {
-            dist.sample_basic(&mut rng).unwrap()
+        let sample: tokens::TokenId = tokens::TokenId {
+            chain: 0,
+            id: if cfg!(feature = "constrained_sampler") {
+                dist.sample_constrained(&mut rng, &allowed_next_ts).unwrap()
+            } else {
+                dist.sample_basic(&mut rng).unwrap()
+            },
         };
 
         match bag.i2s(sample) {

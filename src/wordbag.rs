@@ -282,7 +282,6 @@ impl WordBag {
         }
     }
 
-
     pub fn train_from_files(&mut self, sources: &Vec<io::Source>) {
         println!("train_wordbag_from_files:");
         math::build_active_orders().iter().filter(|&&x| x != 0).for_each(|&order| {

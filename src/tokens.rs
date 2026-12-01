@@ -14,7 +14,7 @@ pub type ChainsSize = u8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct TokenId {
     pub chain: ChainsSize,
-    pub id:    TokenSize,
+    pub id: TokenSize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -26,12 +26,12 @@ pub struct TokenCount(pub u64);
 pub enum TokenDist {
     #[default]
     Empty,
-    Single(TokenId, TokenCount),
-    Many(Box<HashMap<TokenId, TokenCount, RandomState>>),
+    Single(TokenSize, TokenCount),
+    Many(Box<HashMap<TokenSize, TokenCount, RandomState>>),
 }
 
 impl TokenDist {
-    pub fn add(&mut self, token: TokenId, amount: u64) {
+    pub fn add(&mut self, token: TokenSize, amount: u64) {
         match self {
             TokenDist::Empty => {
                 *self = TokenDist::Single(token, TokenCount(amount));
@@ -51,7 +51,7 @@ impl TokenDist {
         }
     }
 
-    pub fn flat(tokens: &[TokenId]) -> Self {
+    pub fn flat(tokens: &[TokenSize]) -> Self {
         let mut this = TokenDist::Many(Box::new(HashMap::with_capacity_and_hasher(tokens.len(), RandomState::new())));
 
         for &token in tokens {
@@ -61,11 +61,11 @@ impl TokenDist {
         return this;
     }
 
-    pub fn increment(&mut self, token: TokenId) {
+    pub fn increment(&mut self, token: TokenSize) {
         self.add(token, 1);
     }
 
-    pub fn increment_weighted(&mut self, token: TokenId, weight: u64) {
+    pub fn increment_weighted(&mut self, token: TokenSize, weight: u64) {
         self.add(token, weight);
     }
 
@@ -73,7 +73,7 @@ impl TokenDist {
         if capacity <= 1 { TokenDist::Empty } else { TokenDist::Many(Box::new(HashMap::with_capacity_and_hasher(capacity, RandomState::new()))) }
     }
 
-    pub fn sample_basic(&self, rng: &mut rand::rngs::SmallRng) -> Option<TokenId> {
+    pub fn sample_basic(&self, rng: &mut rand::rngs::SmallRng) -> Option<TokenSize> {
         // This function samples a token from the distribution.
         // The lion does not concern himself with the opinion of the UTF-8 state machine
 
@@ -98,7 +98,7 @@ impl TokenDist {
         }
     }
 
-    pub fn sample_constrained(&self, rng: &mut rand::rngs::SmallRng, allowed: &[TokenId]) -> Option<TokenId> {
+    pub fn sample_constrained(&self, rng: &mut rand::rngs::SmallRng, allowed: &[TokenSize]) -> Option<TokenSize> {
         /*
         This function samples a token from the distribution, but only from the allowed tokens.
         */
@@ -112,7 +112,7 @@ impl TokenDist {
                 }
             }
             TokenDist::Many(map) => {
-                let map: ahash::HashMap<&TokenId, &TokenCount> = map.iter().filter(|(id, _)| allowed.contains(*id)).collect();
+                let map: ahash::HashMap<&TokenSize, &TokenCount> = map.iter().filter(|(id, _)| allowed.contains(*id)).collect();
                 if cfg!(feature = "flat_sampler") {
                     return map.keys().nth(rand::RngExt::random_range(rng, 0..map.len())).copied().copied();
                 } else {
@@ -130,7 +130,7 @@ impl TokenDist {
         }
     }
 
-    pub fn constrained_stats(&self, allowed: &[TokenId]) -> (u64, u64) {
+    pub fn constrained_stats(&self, allowed: &[TokenSize]) -> (u64, u64) {
         match self {
             TokenDist::Empty => (0, 0),
             TokenDist::Single(id, count) => {
@@ -179,7 +179,6 @@ impl TryFrom<TokenSize> for SpecialToken {
         }
     }
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenValue {
