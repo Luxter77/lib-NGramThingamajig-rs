@@ -127,8 +127,6 @@ fn train_chain_ngram(
         dist = chain.entry(order_bag.get_id(&window[1..]).unwrap()).or_default();
         dist.increment_weighted(token_end.id, file_weight);
     }
-
-    chain.shrink_to_fit();
 }
 
 fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenChains, sources: &Vec<io::Source>) {
@@ -153,6 +151,8 @@ fn train_chains_from_files(bag: &wordbag::WordBag, chains: &mut tokens::TokenCha
             });
         }
     }
+
+    chains.iter_mut().for_each(|(_, chain)| chain.shrink_to_fit());
 }
 
 pub fn select_dist<'a>(
